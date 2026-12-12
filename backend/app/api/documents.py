@@ -50,7 +50,7 @@ def get_document_file(doc_id: str) -> FileResponse:
         path,
         media_type="application/pdf",
         filename=doc.filename,
-        headers={"Content-Disposition": f'inline; filename="{doc.filename}"'},
+        content_disposition_type="inline",
     )
 
 
