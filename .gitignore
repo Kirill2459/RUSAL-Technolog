@@ -17,6 +17,10 @@ data/index/
 # Frontend
 frontend/node_modules/
 frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Служебные артефакты отчёта
+docs/report.html
 
 # Прочее
 *.log
