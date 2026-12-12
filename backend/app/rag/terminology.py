@@ -68,6 +68,7 @@ ALLOY_FAMILY: dict[str, str] = {
     "А8": "Al",
     "АМг6": "Al-Mg",
     "АМг5": "Al-Mg",
+    "АМ4,5Кд": "Al-Cu-Mn",
 }
 
 # Буквенные коды способов литья (примечание 2 к таблице 1 ГОСТ 1583-93)
@@ -156,7 +157,8 @@ def normalize_text(text: str) -> str:
 
 
 def normalize_number_token(token: str) -> str:
-    token = token.replace("\u00a0", "").replace(" ", "")
+    token = token.replace("\u00a0", "").replace("\u2009", "").replace("\u202f", "")
+    token = token.replace(" ", "")
     token = token.replace(",", ".")
     try:
         value = float(token)
@@ -174,7 +176,7 @@ def extract_numbers(text: str) -> list[str]:
     утверждениями — иначе проверка цитат ругалась бы на марки сплавов.
     """
     found = re.findall(
-        r"(?<![А-Яа-яA-Za-z])\d+(?:[.,\u00a0 ]\d+)*(?![А-Яа-яA-Za-z])", text
+        r"(?<![А-Яа-яA-Za-z])\d+(?:[.,\u00a0\u2009\u202f ]\d+)*(?![А-Яа-яA-Za-z])", text
     )
     numbers = []
     for token in found:

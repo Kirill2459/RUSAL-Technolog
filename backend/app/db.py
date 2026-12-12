@@ -93,6 +93,14 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 CREATE INDEX IF NOT EXISTS idx_chunks_doc_page ON chunks(doc_id, page);
 
+-- Полный текст страницы: нужен для точных цитат и проверки по странице
+CREATE TABLE IF NOT EXISTS pages (
+    doc_id      TEXT NOT NULL,
+    page        INTEGER NOT NULL,
+    text        TEXT NOT NULL,
+    PRIMARY KEY (doc_id, page)
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
     text, section, tokenize = 'unicode61 remove_diacritics 2'
 );

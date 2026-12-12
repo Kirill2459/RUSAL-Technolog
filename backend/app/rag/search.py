@@ -284,6 +284,11 @@ def _heuristic_boost(row: dict, query_norm: str, alloys: list[str], casting: str
         if code_hint == "Д" and "давлен" in text_norm:
             boost *= 1.3
 
+    if "слиток" in query_norm or "цилиндрическ" in query_norm:
+        lowered = row["text"].lower()
+        if "rolling" in lowered or "slabs" in lowered:
+            boost *= 0.45
+
     for keyword in ("допуск", "предельное отклонение", "длина", "диаметр", "площадк"):
         if keyword in query_norm and keyword in text_norm:
             boost += 0.10

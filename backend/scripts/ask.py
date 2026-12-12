@@ -44,6 +44,7 @@ def main() -> int:
     parser.add_argument("text", nargs="+")
     parser.add_argument("--dialog", default=None)
     parser.add_argument("--user", default="Технолог")
+    parser.add_argument("--followup", default=None, help="второй запрос в том же диалоге")
     args = parser.parse_args()
     text = " ".join(args.text)
 
@@ -52,6 +53,10 @@ def main() -> int:
         if not dialog_id:
             created = client.post(f"{BASE}/api/dialogs", json={"user": args.user}).json()
             dialog_id = created["id"]
+        if args.followup:
+            print("--- первый запрос ---", file=sys.stderr)
+            stream(client, dialog_id, text, args.user)
+            text = args.followup
         started = time.monotonic()
         result = stream(client, dialog_id, text, args.user)
         elapsed = time.monotonic() - started

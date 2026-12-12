@@ -151,6 +151,12 @@ async def _stream(dialog_id: str, assistant_id: str, question: str,
             if kind == "token":
                 yield _sse({"type": "token", "text": event["text"]})
             elif kind == "stage":
+                log_stage(
+                    event.get("stage", "stage"),
+                    event.get("message", ""),
+                    message_id=assistant_id,
+                    dialog_id=dialog_id,
+                )
                 yield _sse(event)
             elif kind == "final":
                 result = event["result"]

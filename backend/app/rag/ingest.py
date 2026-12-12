@@ -248,7 +248,7 @@ def unpack_vector(blob: bytes) -> array:
 # --------------------------------------------------------------------------
 # Основной проход
 # --------------------------------------------------------------------------
-def build_document(doc) -> tuple[dict, list[dict]]:
+def build_document(doc) -> tuple[dict, list[dict], list[dict]]:
     path = CORPUS_DIR / doc.filename
     pdf = pymupdf.open(path)
     try:
@@ -294,7 +294,7 @@ def build_document(doc) -> tuple[dict, list[dict]]:
                 }
             )
             position += 1
-    return entry, chunks
+    return entry, chunks, pages
 
 
 def index_corpus(force: bool = False, with_embeddings: bool = True, verbose: bool = True) -> dict:
@@ -323,9 +323,15 @@ def index_corpus(force: bool = False, with_embeddings: bool = True, verbose: boo
 
         if verbose:
             print(f"[index] {doc.filename}", flush=True)
-        entry, chunks = build_document(doc)
+        entry, chunks, pages = build_document(doc)
         with tx() as database:
             database.execute("DELETE FROM chunks WHERE doc_id = ?", (doc.doc_id,))
+            database.execute("DELETE FROM pages WHERE doc_id = ?", (doc.doc_id,))
+            for page in pages:
+                database.execute(
+                    "INSERT INTO pages(doc_id, page, text) VALUES (?,?,?)",
+                    (doc.doc_id, page["page"], page["text"]),
+                )
             database.execute(
                 "INSERT INTO documents(doc_id, title, filename, kind, pages, sha256, indexed_at) "
                 "VALUES (?,?,?,?,?,?,?) ON CONFLICT(doc_id) DO UPDATE SET "

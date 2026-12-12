@@ -17,7 +17,7 @@ from ..config import (
     RETRIEVE_TOP_K,
 )
 from ..db import get_conn, log_stage
-from .facts import candidates, parse_table2
+from .facts import CASTING_NAMES, candidates, parse_table2, treatment_label
 from .llm import LLMError, LLMTimeout, chat, chat_stream, model_available
 from .prompt import build_messages, build_out_of_scope_messages, build_repair_messages
 from .search import search
@@ -33,6 +33,7 @@ from .validate import (
     drop_sentences_with,
     renumber_citations,
     split_sections,
+    strip_markers,
     unverified_numbers,
     verify_quote_on_page,
 )
@@ -225,14 +226,21 @@ def _build_facts(question: str, state: dict, sources: list[dict]) -> str:
         + (f" ({casting_label})" if casting_label else "")
         + "."
     ]
+    if casting is None:
+        lines.append(
+            "Способ литья в запросе не задан. Перечисли варианты с указанием способа "
+            "литья для каждого значения; не смешивай значения разных строк."
+        )
     if result["options"]:
         lines.append("Подходящие строки таблицы 2 ГОСТ 1583-93:")
         for row in result["options"][:6]:
             index = _ensure_row_source(row, sources)
             marker = f" [S{index}]" if index else ""
+            casting_name = CASTING_NAMES.get(row.casting, "способ литья " + row.casting)
             lines.append(
-                f"  • {row.alloy}, способ литья {row.casting}, {row.treatment} — "
-                f"{row.mpa} МПа ({row.kgf} кгс/мм²), стр. {row.page}{marker}"
+                f"  • {row.alloy}: {row.mpa} МПа ({row.kgf} кгс/мм²) достигается только "
+                f"при {casting_name}, термообработке {treatment_label(row.treatment)}, "
+                f"стр. {row.page}{marker}."
             )
     else:
         top = result["max"]
@@ -244,10 +252,216 @@ def _build_facts(question: str, state: dict, sources: list[dict]) -> str:
             index = _ensure_row_source(top, sources)
             marker = f" [S{index}]" if index else ""
             lines.append(
-                f"  Максимальное подтверждённое значение: {top.alloy}, способ литья {top.casting}, "
-                f"{top.treatment} — {top.mpa} МПа ({top.kgf} кгс/мм²), стр. {top.page}{marker}. "
+                f"  Максимальное подтверждённое значение: {top.alloy} — {top.mpa} МПа "
+                f"({top.kgf} кгс/мм²) при {CASTING_NAMES.get(top.casting, top.casting)}, "
+                f"термообработке {treatment_label(top.treatment)}, стр. {top.page}{marker}. "
                 "Это меньше требования."
             )
+    return "\n".join(lines)
+
+
+def _ensure_source(doc_id: str, page: int, needle: str, sources: list[dict],
+                   before: int = 140, after: int = 300) -> int:
+    """Добавляет в источники дословный фрагмент страницы вокруг needle."""
+    needle_norm = normalize_text(needle)
+    for source in sources:
+        if source["doc_id"] == doc_id and source["page"] == page:
+            if needle_norm in normalize_text(source["quote"]):
+                return source["index"]
+
+    # Если на этой странице уже есть источник — дополняем его цитату окном
+    # вокруг нового значения, чтобы одна ссылка [n] подтверждала оба числа.
+    for source in sources:
+        if source["doc_id"] != doc_id or source["page"] != page:
+            continue
+        page_row = get_conn().execute(
+            "SELECT text FROM pages WHERE doc_id=? AND page=?", (doc_id, page)
+        ).fetchone()
+        if not page_row or not page_row["text"]:
+            return source["index"]
+        page_text = page_row["text"]
+        position = page_text.lower().find(needle.lower())
+        if position < 0:
+            return source["index"]
+        addition = page_text[max(0, position - before) : position + after].strip()
+        if normalize_text(addition) in normalize_text(source["quote"]):
+            return source["index"]
+        if len(source["quote"]) + len(addition) <= 1400:
+            source["quote"] = source["quote"].rstrip() + " … " + addition
+            source["verified"] = True
+        return source["index"]
+
+    page_row = get_conn().execute(
+        "SELECT text FROM pages WHERE doc_id=? AND page=?", (doc_id, page)
+    ).fetchone()
+    if page_row and page_row["text"]:
+        page_text = page_row["text"]
+        position = page_text.lower().find(needle.lower())
+        if position >= 0:
+            index = len(sources) + 1
+            doc = DOC_BY_ID.get(doc_id)
+            sources.append(
+                {
+                    "index": index,
+                    "doc_id": doc_id,
+                    "doc_title": doc.title if doc else doc_id,
+                    "doc_short": doc.short if doc else doc_id,
+                    "filename": doc.filename if doc else "",
+                    "page": page,
+                    "section": "",
+                    "quote": page_text[max(0, position - before) : position + after].strip(),
+                    "kind": "text",
+                    "verified": True,
+                    "score": 0.0002,
+                }
+            )
+            return index
+
+    conn = get_conn()
+    chunks = conn.execute(
+        "SELECT id, doc_id, page, ord, section, text, kind FROM chunks "
+        "WHERE doc_id=? AND page=? ORDER BY ord",
+        (doc_id, page),
+    ).fetchall()
+    for chunk in chunks:
+        text = chunk["text"]
+        if needle_norm not in normalize_text(text):
+            continue
+        position = normalize_text(text).find(needle_norm)
+        # позиция в нормализованном тексте может отличаться от исходной —
+        # ищем по исходному варианту без учёта регистра
+        raw_position = text.lower().find(needle.lower())
+        if raw_position >= 0:
+            start = max(0, raw_position - before)
+            end = min(len(text), raw_position + after)
+            snippet = text[start:end].strip()
+        else:
+            snippet = text
+        index = len(sources) + 1
+        doc = DOC_BY_ID.get(doc_id)
+        sources.append(
+            {
+                "index": index,
+                "doc_id": doc_id,
+                "doc_title": doc.title if doc else doc_id,
+                "doc_short": doc.short if doc else doc_id,
+                "filename": doc.filename if doc else "",
+                "page": page,
+                "section": chunk["section"] or "",
+                "quote": snippet,
+                "kind": chunk["kind"],
+                "verified": True,
+                "score": 0.0002,
+            }
+        )
+        return index
+    return 0
+
+
+def _build_catalogue_facts(question: str, state: dict, sources: list[dict]) -> str:
+    """Структурная справка по каталогу РУСАЛа: слитки и катанка."""
+    from .facts import diameter_supported, billet_plants_for_diameter, katanka_welding_info
+    import re as _re
+
+    text = normalize_text(question)
+    product = normalize_text(state.get("product", ""))
+    sizes = [float(value.replace(",", ".")) for value in _re.findall(r"(\d+(?:[.,]\d+)?)\s*мм", question)]
+    lines: list[str] = []
+
+    if "слиток" in text or "слиток" in product or "профил" in text:
+        diameter = sizes[0] if sizes else None
+        if diameter:
+            plants, length_mm = billet_plants_for_diameter(diameter)
+            diameter_needle = f"{diameter:g}".replace(".", ",")
+            index = _ensure_source("rusal_catalogue", 3, diameter_needle, sources)
+            marker = f" [S{index}]" if index else ""
+            if plants:
+                lines.append(
+                    f"Каталог РУСАЛ (стр. 3): слитки диаметром {diameter:g} мм выпускают "
+                    f"{', '.join(plants)}{marker}."
+                )
+            else:
+                lines.append(
+                    f"В перечне каталога (стр. 3) диаметр {diameter:g} мм не указан ни для одной площадки{marker}."
+                )
+            if length_mm:
+                length_index = _ensure_source("rusal_catalogue", 3, "up to 7", sources)
+                length_marker = f" [S{length_index}]" if length_index else marker
+                lines.append(
+                    f"Длина поставки цилиндрических слитков по каталогу — до {length_mm} мм "
+                    f"({length_mm / 1000:g} м){length_marker}. Число 0,75 м — пример длины "
+                    "разрезанного слитка, а не длина поставки. Данные о слябах относятся "
+                    "к другому виду продукции."
+                )
+            lines.append(
+                "Допуски на диаметр и длину слитков в корпусе не приведены — "
+                "укажи это в разделе «Чего в корпусе нет» и не выдумывай значения."
+            )
+
+    if "катанк" in text or "катанк" in product:
+        info = katanka_welding_info()
+        welding = "сварочн" in text or "проволок" in text
+        if welding and info["welding"]:
+            index = _ensure_source("rusal_katanka", 4, "4043/СвАК5", sources)
+            marker = f" [S{index}]" if index else ""
+            lines.append(
+                "Каталог «РУСАЛ. Катанка» (стр. 4): для сварочной проволоки применяют "
+                f"катанку сплавов 4043/СвАК5 (серия 4xxx) и 3103 (серия 3xxx){marker}."
+            )
+            if diameter_supported(9.5, "4xxx") and diameter_supported(9.5, "3xxx"):
+                index3 = _ensure_source("rusal_katanka", 3, "4xxx", sources)
+                marker3 = f" [S{index3}]" if index3 else ""
+                lines.append(
+                    f"В таблице диаметров каталога (стр. 3) для серий 3xxx и 4xxx указан диаметр 9,5 мм{marker3}."
+                )
+            if info["marks"]:
+                index_g = _ensure_source(
+                    "gost13843", 4, "Катанку производят из алюминия марок", sources
+                )
+                marker_g = f" [S{index_g}]" if index_g else ""
+                marks = " ".join(info["marks"].split())
+                lines.append(f"ГОСТ 13843-2019 (стр. 4): {marks}{marker_g}.")
+                lines.append(
+                    "Марки 4043/СвАК5 и 3103 не входят в перечень марок ГОСТ 13843-2019: "
+                    "стандарт нормирует катанку из алюминия А8, А7Е, А5Е. "
+                    "Не переноси требования этого ГОСТа на 4043/3103."
+                )
+
+    if "ак9ч" in text or "ал4" in text:
+        if "термическ" in text or "режим" in text or "кокиль" in text:
+            from .facts import ak9ch_heat_treatment
+
+            info = ak9ch_heat_treatment()
+            if info["found"]:
+                index = _ensure_source(
+                    "gost1583", 25, "АК9ч", sources, before=220, after=420
+                )
+                marker = f" [S{index}]" if index else ""
+                lines.append(
+                    "ГОСТ 1583-93, приложение В, таблица В.1 (стр. 25), строка АК9ч (АЛ4):"
+                )
+                alloy_index = _ensure_source("gost1583", 18, "АК9ч", sources)
+                if alloy_index:
+                    lines.append(
+                        f"  • Способ литья: в таблице 2 (стр. 18) для АК9ч (АЛ4) указаны "
+                        f"3, В, К, Д — литьё в кокиль (К) допустимо [S{alloy_index}]."
+                    )
+                lines.append(
+                    f"  • Т1 — старение {info['t1_aging_temp']} °C, выдержка "
+                    f"{info['t1_aging_hours']} ч."
+                )
+                lines.append(
+                    f"  • Т6 (в документе обозначен «Тб») — закалка {info['quench_temp']} °C, "
+                    f"выдержка {info['quench_hours']} ч, охлаждение в воде "
+                    f"{info['quench_medium']} °C; старение {info['aging_temp']} °C, "
+                    f"выдержка {info['aging_hours']} ч{marker}."
+                )
+                lines.append(
+                    "Температура и скорость заливки в кокиль (режим литья) в корпусе "
+                    "не приведены: это закрытые литейные режимы. Укажи это в разделе "
+                    "«Чего в корпусе нет» и перечисли, что запросить у технолога. "
+                    "Не выдумывай температуры расплава и скорость заливки."
+                )
     return "\n".join(lines)
 
 
@@ -260,6 +474,19 @@ def _conversion_notes(state: dict) -> str:
                 f"(1 кгс/мм² = 9,80665 МПа)."
             )
     return "\n".join(notes)
+
+
+def _finish_sentence(text: str) -> str:
+    """Обрезает ответ по последнему законченному предложению при таймауте."""
+    stripped = text.rstrip()
+    if not stripped:
+        return stripped
+    if stripped[-1] in ".!?»":
+        return stripped
+    cut = max(stripped.rfind(". "), stripped.rfind(".\n"))
+    if cut > len(stripped) * 0.45:
+        return stripped[: cut + 1].strip()
+    return stripped.rstrip(",;:—- ") + "…"
 
 
 def _compose(answer: str, gaps: str, notes: str) -> str:
@@ -350,6 +577,9 @@ def run_answer(
         }
     )
     facts = _build_facts(question, state, sources)
+    catalogue_facts = _build_catalogue_facts(question, state, sources)
+    if catalogue_facts:
+        facts = (facts + "\n" + catalogue_facts).strip()
     if facts:
         events({"type": "stage", "stage": "facts", "message": "Проверяю числовые ограничения по таблицам"})
 
@@ -362,11 +592,13 @@ def run_answer(
     messages = build_messages(question, state, sources, facts=facts)
     t_generate = time.monotonic()
     buffer: list[str] = []
+    timed_out = False
     try:
         for piece in chat_stream(messages, deadline=deadline, timeout=ANSWER_TIMEOUT_S):
             buffer.append(piece)
             events({"type": "token", "text": piece})
     except LLMTimeout:
+        timed_out = True
         if not buffer:
             raise
     generation_ms = int((time.monotonic() - t_generate) * 1000)
@@ -376,12 +608,22 @@ def run_answer(
 
     events({"type": "stage", "stage": "validate", "message": "Проверка цитат и чисел"})
     answer_part, gaps_part = split_sections(raw)
+    gaps_part = strip_markers(gaps_part)
+    if timed_out:
+        answer_part = _finish_sentence(answer_part)
+        gaps_part = (
+            gaps_part
+            + "\n\nОтвет сокращён по лимиту времени (50 с); при необходимости уточните "
+            "запрос или повторите обработку."
+        ).strip()
 
     context_text = "\n".join(source["quote"] for source in sources)
-    question_numbers = question + "\n" + "\n".join(previous_user_messages)
+    question_numbers = (
+        question + "\n" + "\n".join(previous_user_messages) + "\n" + facts
+    )
     bad_numbers = unverified_numbers(answer_part, context_text, question_numbers)
 
-    if bad_numbers and time.monotonic() < deadline - 12:
+    if bad_numbers and not timed_out and time.monotonic() < deadline - 12:
         events({"type": "stage", "stage": "repair", "message": "Уточняю неподтверждённые значения"})
         try:
             repaired = chat(
@@ -390,6 +632,7 @@ def run_answer(
                 timeout=max(8.0, deadline - time.monotonic()),
             )
             answer_part, gaps_part = split_sections(repaired)
+            gaps_part = strip_markers(gaps_part)
             bad_numbers = unverified_numbers(answer_part, context_text, question_numbers)
         except (LLMError, LLMTimeout):
             pass
