@@ -38,6 +38,11 @@ export default function Chat({
   const [text, setText] = useState('')
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const messages = dialog?.messages ?? []
+  // Пока идёт обработка, живой черновик показывает отдельный блок;
+  // сохранённый placeholder со статусом running не дублируем.
+  const visibleMessages = busy
+    ? messages.filter((message) => !(message.role === 'assistant' && message.status === 'running'))
+    : messages
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -87,7 +92,7 @@ export default function Chat({
           </div>
         )}
 
-        {messages.map((message) => (
+        {visibleMessages.map((message) => (
           <Message
             key={message.id}
             message={message}

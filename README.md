@@ -8,6 +8,8 @@
 Кейс хакатона «Академия ИТ», трек «РУСАЛ-Технолог», 12–13 декабря 2026 г.
 
 - **Отчёт о контрольных запросах (PDF):** [`docs/report.pdf`](docs/report.pdf)
+- **Презентация для защиты:** [`docs/presentation.pdf`](docs/presentation.pdf) (PDF) · [`docs/presentation.pptx`](docs/presentation.pptx) (исходник)
+- **Видео-демо (31 с):** [`docs/demo.mp4`](docs/demo.mp4)
 - Архитектура: [`docs/architecture.md`](docs/architecture.md)
 - Развёртывание и защита данных: [`docs/deployment.md`](docs/deployment.md)
 
@@ -195,6 +197,37 @@ docker compose exec ollama ollama pull bge-m3
 | Ответ идёт дольше 60 с | Модель частично на CPU: закройте другие GPU-приложения или укажите `CHAT_MODEL=qwen3:4b-instruct-2507-q4_K_M` в `.env` |
 | Нужно изменить параметры | Скопируйте `.env.example` в `.env` и поправьте значения, затем перезапустите backend |
 
+## Презентация и демо
+
+`docs/presentation.pptx` — 9 слайдов под регламент 6 минут (плюс два скрытых
+резервных: доказательства с исходным PDF и встроенное видео):
+
+1. Обложка
+2. Задача пользователя
+3. Подход
+4. Архитектура
+5. Демо: полный рабочий цикл
+6. Разбор результата
+7. Ошибки и неопределённость
+8. Результаты и ограничения
+9. Итоги
+
+В заметках докладчика — что говорить по каждому слайду. Скрытые слайды
+открываются по `Shift+F5` из списка слайдов и нужны для ответов на вопросы.
+
+Пересборка презентации (нужны PowerPoint/Edge и Python-зависимости):
+
+```powershell
+python -m pip install -r scripts/presentation/requirements.txt
+python -m scripts.presentation.make_assets      # схема архитектуры
+python -m scripts.presentation.capture          # видео и скриншоты (нужен запущенный backend)
+python -m scripts.presentation.capture_stills   # крупные скриншоты
+python -m scripts.presentation.build_deck       # docs/presentation.pptx
+```
+
+Экспорт PDF выполняется через PowerPoint (COM) — при сохранении из PowerPoint:
+«Файл → Экспорт → PDF».
+
 ## Конфигурация
 
 Все параметры — в переменных окружения, пример в [`.env.example`](.env.example):
@@ -246,6 +279,7 @@ frontend/           React-интерфейс
 docs/               архитектура, развёртывание, отчёт
 tests/              pytest
 scripts/            setup / run / tunnel (PowerShell)
+scripts/presentation/  сборка слайдов, схемы, скриншотов и видео
 ```
 
 ## Как обеспечивается достоверность
@@ -277,6 +311,7 @@ scripts/            setup / run / tunnel (PowerShell)
 - Ollama, Qwen3-4B-Instruct-2507 (Q4_K_M), BGE-M3.
 - FastAPI, SQLite/FTS5, PyMuPDF, React, Vite, TypeScript.
 - Tesseract OCR — опционально, только для страниц без текстового слоя.
+- Для презентации: python-pptx, Playwright (Edge), ffmpeg, PowerPoint — экспорт PDF.
 - При разработке использовались ИИ-ассистенты (OpenCode) в соответствии с
   правилами соревнования; итоговый код проверен тестами и прогоном.
 
