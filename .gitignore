@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+
+# Данные и индекс (пересобираются скриптом)
+data/app.db
+data/app.db-wal
+data/app.db-shm
+data/index/
+!data/.gitkeep
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Прочее
+*.log
+.DS_Store
+Thumbs.db
