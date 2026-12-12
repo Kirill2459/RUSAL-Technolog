@@ -11,6 +11,21 @@
 - Архитектура: [`docs/architecture.md`](docs/architecture.md)
 - Развёртывание и защита данных: [`docs/deployment.md`](docs/deployment.md)
 
+## Запустить прямо сейчас
+
+Если проект уже подготовлен на этой машине (модели и индекс есть):
+
+```powershell
+cd C:\Users\Kirill\Desktop\teh\RUSAL-Technolog
+powershell -ExecutionPolicy Bypass -File scripts\run.ps1
+```
+
+Открыть **http://127.0.0.1:8000**. Остановка — `Ctrl+C` в окне сервера.
+
+Если запускаете впервые или на новой машине — раздел [«Запуск»](#запуск):
+там пошаговая установка моделей, зависимостей, индекса и интерфейса, а также
+таблица типовых ошибок.
+
 ## Возможности
 
 | Блок | Реализация |
@@ -41,34 +56,144 @@
 Зарубежные облачные LLM и их API не используются. Модель и эмбеддинги —
 локальные, открытые.
 
-## Быстрый старт
+## Запуск
+
+### Что должно быть установлено
+
+| Компонент | Версия | Зачем |
+|---|---|---|
+| Python | 3.12+ | backend и индексация |
+| Node.js + npm | 20+ | сборка интерфейса |
+| Ollama | 0.4+ | локальные модели |
+| GPU (желательно) | 6 ГБ VRAM | быстрый ответ; без GPU тоже работает, но медленнее |
+
+Проверить одной командой:
 
 ```powershell
-# 0. Предварительно: Python 3.12+, Node 20+, Ollama
+python --version
+node --version
+ollama --version
+```
+
+### Вариант 1. Всё уже подготовлено — один шаг
+
+Если модели скачаны, индекс собран и интерфейс собран (то есть проект уже
+запускали на этой машине):
+
+```powershell
+cd C:\Users\Kirill\Desktop\teh\RUSAL-Technolog
+powershell -ExecutionPolicy Bypass -File scripts\run.ps1
+```
+
+Откройте **http://127.0.0.1:8000**. Окно PowerShell — это и есть сервер,
+закрывать его нельзя. Остановка — `Ctrl+C` в этом окне.
+
+Проверка, что backend поднялся:
+
+```powershell
+curl http://127.0.0.1:8000/api/health
+```
+
+В ответе должно быть `"status":"ok"`, `"ready":true` и список моделей.
+
+### Вариант 2. С нуля (первый запуск на новой машине)
+
+Выполняйте по шагам в PowerShell из корня проекта.
+
+**Шаг 1. Запустить Ollama и скачать модели** (единоразово, ~3.7 ГБ):
+
+```powershell
+ollama serve          # если Ollama ещё не работает; иначе пропустите
 ollama pull qwen3:4b-instruct-2507-q4_K_M
 ollama pull bge-m3
+```
 
-# 1. Зависимости и индекс (14 PDF уже в corpus/pdf)
-python -m pip install -r backend/requirements.txt
+**Шаг 2. Установить Python-зависимости:**
+
+```powershell
+python -m pip install -r backend\requirements.txt
+```
+
+**Шаг 3. Собрать поисковый индекс по 14 PDF** (1–2 минуты):
+
+```powershell
 python -m backend.scripts.ingest --force
 python -m backend.scripts.pages
+```
 
-# 2. Интерфейс
+В конце должно быть `documents: 14`, `chunks: ~950`, `embedded: ~950`.
+
+**Шаг 4. Собрать интерфейс** (1 минута):
+
+```powershell
 cd frontend
 npm install
 npm run build
 cd ..
+```
 
-# 3. Запуск: http://127.0.0.1:8000
+**Шаг 5. Запустить сервер:**
+
+```powershell
 python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Или одной командой: `scripts/setup.ps1`, затем `scripts/run.ps1`.
+**Шаг 6.** Открыть **http://127.0.0.1:8000**.
 
-Режим разработки интерфейса: `cd frontend && npm run dev` (прокси `/api` на 8000).
+Всё то же самое одной командой: `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1`
+(модели, зависимости, индекс, сборка), затем `scripts\run.ps1`.
 
-Docker (Ollama в отдельном контейнере, CPU): `docker compose up --build`.
-Для GPU раскомментируйте блок `deploy` в `docker-compose.yml`.
+### Остановка
+
+```powershell
+# если сервер запущен в окне — Ctrl+C
+# если окно потерялось:
+Stop-Process -Id (Get-NetTCPConnection -LocalPort 8000 -State Listen).OwningProcess -Force
+```
+
+### Режим разработки интерфейса
+
+Backend и Vite запускаются отдельно; Vite проксирует `/api` на порт 8000:
+
+```powershell
+# терминал 1
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+
+# терминал 2
+cd frontend
+npm run dev
+```
+
+Интерфейс: http://localhost:5173. Для обычной работы это не нужно — достаточно
+варианта 1.
+
+### Docker
+
+```powershell
+docker compose up --build
+```
+
+Ollama поднимается отдельным контейнером (CPU). Для GPU раскомментируйте блок
+`deploy` в `docker-compose.yml`. После первого старта модели нужно скачать
+внутри контейнера:
+
+```powershell
+docker compose exec ollama ollama pull qwen3:4b-instruct-2507-q4_K_M
+docker compose exec ollama ollama pull bge-m3
+```
+
+### Если что-то не работает
+
+| Симптом | Причина и решение |
+|---|---|
+| `scripts\run.ps1` не запускается | Политика PowerShell: используйте `powershell -ExecutionPolicy Bypass -File scripts\run.ps1` |
+| `address already in use` | Порт 8000 занят: остановите старый процесс командой из раздела «Остановка» |
+| В интерфейсе «модель недоступна» | Не запущена Ollama: `ollama serve`; проверьте `ollama list` |
+| `model not found` | Не скачаны модели: `ollama pull qwen3:4b-instruct-2507-q4_K_M` и `ollama pull bge-m3` |
+| «Индекс не готов», 0 фрагментов | Не выполнен шаг 3: `python -m backend.scripts.ingest --force` |
+| Открывается пустая страница или 404 | Не собран интерфейс: `cd frontend; npm run build` |
+| Ответ идёт дольше 60 с | Модель частично на CPU: закройте другие GPU-приложения или укажите `CHAT_MODEL=qwen3:4b-instruct-2507-q4_K_M` в `.env` |
+| Нужно изменить параметры | Скопируйте `.env.example` в `.env` и поправьте значения, затем перезапустите backend |
 
 ## Конфигурация
 
@@ -82,7 +207,7 @@ Docker (Ollama в отдельном контейнере, CPU): `docker compose
 ## Проверка
 
 ```powershell
-python -m pytest -q                     # 24 теста: поиск, цитаты, числа, API
+python -m pytest -q                     # 25 тестов: поиск, цитаты, числа, API
 python -m backend.scripts.diagnostics "АК9ч кокиль термообработка"
 python -m backend.scripts.ask "Нужен сплав для литого кронштейна…"
 python -m backend.scripts.search "катанка 9,5 мм"
