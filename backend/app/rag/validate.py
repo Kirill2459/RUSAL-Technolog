@@ -11,7 +11,7 @@ import re
 
 from .terminology import extract_numbers, normalize_number_token, normalize_text
 
-MARKER_RE = re.compile(r"\[S(\d+)\]", re.IGNORECASE)
+MARKER_RE = re.compile(r"\[\s*S(\d+)(?:\s*[,;]\s*S?\d+)*\s*\]", re.IGNORECASE)
 MARKER_RANGE_RE = re.compile(r"\[\s*S?\d+\s*[–—-]\s*S?\d+\s*\]", re.IGNORECASE)
 SECTION_ANSWER = re.compile(r"(?im)^\s*(?:ОТВЕТ|Ответ)\s*:\s*")
 SECTION_GAPS = re.compile(
@@ -21,7 +21,7 @@ GAPS_NEGATIVE = re.compile(
     r"(?i)(не\s+указан|отсутств|не\s+привед|нет\s+данн|не\s+содержит|не\s+подтвержд)"
 )
 BOILERPLATE_OK = re.compile(
-    r"(?i)все\s+существенные\s+сведения\s+подтверждены\s+корпусом\.?"
+    r"(?i)(?:все\s+)?(?:существенные\s+)?сведения\s+(?:подтверждены|подтверждены\s+корпусом)[^.!?\n]*[.!?]?"
 )
 
 # Константы правил пересчёта и служебные числа, которых заведомо нет в PDF
@@ -164,9 +164,25 @@ def verify_quote_on_page(quote: str, page_text: str) -> bool:
     return len(head) > 25 and head in canonical_page
 
 
-def clean_answer_text(text: str) -> str:    text = re.sub(r"\n{3,}", "\n\n", text)
+def clean_answer_text(text: str) -> str:
+    text = re.sub(r"\n{3,}", "\n\n", text)
     text = re.sub(r"[ \t]{2,}", " ", text)
+    # диапазоны уже перенумерованных ссылок вида [4]–[2] схлопываем
+    text = re.sub(r"\[(\d+)\]\s*[–—-]\s*\[\d+\]", r"[\1]", text)
+    # модель иногда комментирует собственные правки — в ответе это лишнее
+    text = re.sub(
+        r"(?i)(?:^|(?<=[.!?\n]))[^.!?\n]*черновик[^.!?\n]*[.!?]?", "", text
+    )
+    text = re.sub(r"(?i)^\s*вот\s+исправленн\w+\s+ответ\s*:\s*", "", text)
     return text.strip()
+
+
+def strip_markers(text: str) -> str:
+    """Убирает ссылки вида [S3] и диапазоны [S1–S16] из служебного текста."""
+    cleaned = MARKER_RANGE_RE.sub("", text)
+    cleaned = MARKER_RE.sub("", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    return cleaned.strip()
 
 
 def normalize_for_dedupe(text: str) -> str:

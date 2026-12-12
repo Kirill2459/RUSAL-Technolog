@@ -42,15 +42,15 @@ EMBED_MODEL = _env("EMBED_MODEL", "bge-m3")
 
 # Бюджеты времени (секунды). Полный ответ обязан уложиться в 60 с по ТЗ,
 # поэтому внутренний бюджет ниже: 48 с на генерацию + запас на рендер.
-ANSWER_TIMEOUT_S = _env_float("ANSWER_TIMEOUT_S", 48.0)
-LLM_NUM_CTX = _env_int("LLM_NUM_CTX", 12288)
-LLM_NUM_PREDICT = _env_int("LLM_NUM_PREDICT", 900)
+ANSWER_TIMEOUT_S = _env_float("ANSWER_TIMEOUT_S", 50.0)
+LLM_NUM_CTX = _env_int("LLM_NUM_CTX", 8192)
+LLM_NUM_PREDICT = _env_int("LLM_NUM_PREDICT", 550)
 LLM_TEMPERATURE = _env_float("LLM_TEMPERATURE", 0.1)
 
 # Поиск
-RETRIEVE_TOP_K = _env_int("RETRIEVE_TOP_K", 16)
+RETRIEVE_TOP_K = _env_int("RETRIEVE_TOP_K", 12)
 RETRIEVE_CANDIDATES = _env_int("RETRIEVE_CANDIDATES", 60)
-MAX_CONTEXT_CHARS = _env_int("MAX_CONTEXT_CHARS", 26000)
+MAX_CONTEXT_CHARS = _env_int("MAX_CONTEXT_CHARS", 14000)
 
 # OCR: включается только для страниц без текстового слоя
 OCR_ENABLED = _env("OCR_ENABLED", "1") == "1"
