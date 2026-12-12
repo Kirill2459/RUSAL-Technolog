@@ -15,6 +15,15 @@ def test_documents_endpoint() -> None:
     assert any(doc["doc_id"] == "gost1583" for doc in documents)
 
 
+def test_pdf_is_served_inline() -> None:
+    """Кириллическое имя файла не должно ломать Content-Disposition."""
+    response = client.get("/api/documents/gost1583/file")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.content[:4] == b"%PDF"
+    assert "inline" in response.headers["content-disposition"]
+
+
 def test_dialog_lifecycle_and_journal() -> None:
     created = client.post("/api/dialogs", json={"user": "Инженер ОТК"})
     assert created.status_code == 200
